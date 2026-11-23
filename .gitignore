@@ -1,0 +1,38 @@
+# Environment (templates stay tracked)
+.env
+.env.local
+!.env.example
+!frontend/.env.example
+frontend/.env*.local
+
+# Node
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+*.tsbuildinfo
+frontend/next-env.d.ts
+
+# Python
+backend/.venv/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+backend/.ruff_cache/
+
+# Internal agent and planning documents (public docs stay tracked)
+/AGENTS.md
+/ARCHITECTURE.md
+/OPENCODE_PROMPTS.md
+/PRD.md
+/PROJECT_CONTEXT.md
+/PROJECT_PROGRESS.md
+/PROJECT_ROADMAP.md
+/SKILLS.md
+
+# Tooling state
+.opencode/
+
+# Editors and OS
+.DS_Store
+Thumbs.db
+*.swp

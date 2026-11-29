@@ -4,6 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Shared Home",
   description: "One place for the things a home shares.",
+  referrer: "no-referrer",
 };
 
 export default function RootLayout({

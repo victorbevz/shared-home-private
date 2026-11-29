@@ -14,10 +14,10 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://shared_home:shared_home@localhost:5432/shared_home"
 
-    # Supabase Auth is deferred; these remain empty placeholders.
+    # Supabase Auth: populate from the real project during manual setup.
     supabase_url: str = ""
-    supabase_anon_key: str = ""
-    supabase_jwt_secret: str = ""
+    supabase_jwks_url: str = ""
+    supabase_audience: str = "authenticated"
 
 
 settings = Settings()

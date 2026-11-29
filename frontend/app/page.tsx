@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 export default function Home() {
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col gap-8 px-5 py-12 sm:px-8">
@@ -12,6 +14,20 @@ export default function Home() {
           Track shared expenses, shopping, and chores with the people you live
           with. This first release sets up the foundation.
         </p>
+        <div className="flex flex-wrap gap-3 pt-1">
+          <Link
+            href="/login"
+            className="inline-flex min-h-11 items-center rounded-lg bg-emerald-700 px-5 text-base font-semibold text-white hover:bg-emerald-800"
+          >
+            Sign in
+          </Link>
+          <Link
+            href="/dashboard"
+            className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-5 text-base font-medium hover:bg-slate-100"
+          >
+            Dashboard
+          </Link>
+        </div>
       </header>
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <h2 className="text-lg font-semibold">Getting started</h2>

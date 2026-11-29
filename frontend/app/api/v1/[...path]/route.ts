@@ -32,6 +32,10 @@ async function proxy(request: Request, context: RouteContext): Promise<Response>
     if (contentType) {
       responseHeaders.set("content-type", contentType);
     }
+    const cacheControl = response.headers.get("cache-control");
+    if (cacheControl) {
+      responseHeaders.set("cache-control", cacheControl);
+    }
 
     return new Response(response.body, {
       status: response.status,

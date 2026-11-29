@@ -1,6 +1,6 @@
 # Shared Home
 
-Shared Home is a mobile-first web app for people who live together. Phase 0 is foundation only: scaffolding, local PostgreSQL, environment configuration, the first `profiles` migration, a public health endpoint, a Next.js API proxy, and a responsive homepage.
+Shared Home is a mobile-first web app for people who live together. Phases 0-4 are implemented and locally verified with mocked authentication: foundation, Supabase JWT verification wiring, homes/members/invitations, expenses, equal-split balances, immediate manual settlements without a confirmation workflow, shared shopping lists, household tasks, a full dashboard with quick actions, and complete paginated lists. Live Supabase integration and browser end-to-end testing are still pending, so private-MVP acceptance awaits manual verification. Phase 5 (PWA) has not started.
 
 ## Stack
 
@@ -12,7 +12,7 @@ Shared Home is a mobile-first web app for people who live together. Phase 0 is f
 | Database | PostgreSQL via Docker Compose | 17 |
 | Package managers | npm, uv | 11.x, 0.13.x |
 
-Supabase Auth is deferred. Only empty placeholders are provided for its configuration.
+Supabase Auth wiring exists in code, but real project credentials are not included. Local backend tests mock JWT verification with generated RSA keys. Before browser sign-in testing, set `SUPABASE_URL`, `SUPABASE_JWKS_URL`/derived JWKS, `SUPABASE_AUDIENCE`, and frontend publishable key values in your own env files.
 
 ## Prerequisites
 
@@ -86,7 +86,13 @@ Both health requests should return HTTP 200 with `{"status":"ok"}`. On PowerShel
 
 ## Database and migrations
 
-Alembic configuration lives in `backend/alembic.ini` and reads `DATABASE_URL` from the root `.env` through `backend/app/config.py`. The first revision, `0001_create_profiles`, creates `profiles` with an auth-subject UUID, display name, timestamps, and a non-blank name constraint. The SQLAlchemy model is in `backend/app/models.py`.
+Alembic configuration lives in `backend/alembic.ini` and reads `DATABASE_URL` from the root `.env` through `backend/app/config.py`. SQLAlchemy models are in `backend/app/models.py`.
+
+| Revision | Purpose |
+| --- | --- |
+| `0001_create_profiles` | Profiles keyed by Supabase auth subject UUID. |
+| `0002_homes_memberships_invites` | Homes, memberships, and invite hashes/expiry/redemption. |
+| `0003_expenses_settlements` | Expenses, equal shares, settlements, and idempotency records. |
 
 Apply migrations only to the local or test database. To reset the local database completely, run `docker compose down -v` (this deletes the volume).
 
@@ -95,7 +101,8 @@ Apply migrations only to the local or test database. To reset the local database
 | Variable | File | Purpose |
 | --- | --- | --- |
 | `DATABASE_URL` | `.env` | SQLAlchemy connection string for local PostgreSQL. |
-| `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_JWT_SECRET` | `.env` | Empty placeholders for deferred authentication. |
+| `SUPABASE_URL`, `SUPABASE_JWKS_URL`, `SUPABASE_AUDIENCE` | `.env` | Backend JWT verification settings; keep values local/private. |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | `frontend/.env.local` | Public browser Supabase client values; never use service-role/secret keys. |
 | `BACKEND_API_URL` | `frontend/.env.local` | FastAPI base URL used by the Next.js proxy. |
 
 ## Layout
@@ -104,15 +111,18 @@ Apply migrations only to the local or test database. To reset the local database
 compose.yaml              PostgreSQL service
 .env.example              Backend environment template
 backend/
-  app/                    FastAPI app, config, database, model, health route
-  migrations/             Alembic environment and revisions
-  tests/                  Pytest suite
+  app/                    FastAPI app, auth, models, money, API routes
+  migrations/             Alembic environment and revisions 0001-0003
+  tests/                  Pytest suite (26 tests, mocked JWT verifier)
   pyproject.toml, uv.lock Pinned Python dependencies
 frontend/
-  app/                    App Router homepage and /api/v1 proxy
+  app/                    App Router pages, auth, homes, expenses, shopping, tasks, /api/v1 proxy
+  lib/                    Supabase clients, API helper, shared types
   package.json, package-lock.json  Pinned npm dependencies
 ```
 
-## Phase 0 scope
+## Current status
 
-Not included yet: authentication, homes, expenses, shopping, tasks, dashboard, PWA support, and deployment.
+- Phases 0-4: implemented and locally verified with mocked authentication.
+- Phase 5 (PWA): not started.
+- Pending: real Supabase credentials, browser end-to-end acceptance, mobile acceptance, private-MVP sign-off.

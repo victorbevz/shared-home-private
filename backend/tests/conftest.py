@@ -19,9 +19,10 @@ def clean_tables() -> Iterator[None]:
     with test_engine.begin() as connection:
         connection.execute(
             text(
-                "truncate table idempotency_records, settlements, expense_shares, "
-                "expenses, tasks, shopping_items, invites, memberships, homes, profiles "
-                "restart identity cascade"
+                "truncate table rotation_entries, rotation_duties, inventory_items, "
+                "calendar_events, expense_reversals, idempotency_records, settlements, "
+                "expense_shares, expenses, bills, tasks, shopping_items, invites, "
+                "memberships, homes, profiles restart identity cascade"
             )
         )
     yield

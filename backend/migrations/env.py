@@ -6,12 +6,15 @@ from sqlalchemy import engine_from_config, pool
 import app.models  # noqa: F401 - registers models on Base.metadata
 from app.config import settings
 from app.db import Base
+from app.migration_safety import reject_protected_tables
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
+config.set_main_option(
+    "sqlalchemy.url", settings.migration_database_url.replace("%", "%%")
+)
 target_metadata = Base.metadata
 
 
@@ -22,6 +25,7 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
+        process_revision_directives=reject_protected_tables,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -38,6 +42,7 @@ def run_migrations_online() -> None:
             connection=connection,
             target_metadata=target_metadata,
             compare_type=True,
+            process_revision_directives=reject_protected_tables,
         )
         with context.begin_transaction():
             context.run_migrations()

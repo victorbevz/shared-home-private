@@ -18,7 +18,7 @@ export default async function ExpensesPage({
   if (!configured) redirect("/login");
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.getClaims();
+  const { error } = await supabase.auth.getUser();
   if (error) redirect("/login");
 
   const { id } = await params;

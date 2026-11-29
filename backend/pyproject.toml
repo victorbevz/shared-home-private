@@ -25,3 +25,6 @@ pythonpath = ["."]
 
 [tool.uv]
 default-groups = ["dev"]
+
+[tool.vercel]
+entrypoint = "app.main:app"

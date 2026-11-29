@@ -29,6 +29,25 @@ backend/.ruff_cache/
 /PROJECT_ROADMAP.md
 /SKILLS.md
 
+# Internal plans and reviews
+/.superpowers/
+/docs/superpowers/
+
+# Database backups and temporary exports
+*.dump
+*.sql.gz
+*.bak
+*.tmp
+
+# Browser and build artifacts
+/screenshots/
+/artifacts/
+/frontend/test-results/
+/frontend/playwright-report/
+
+# Logs
+*.log
+
 # Tooling state
 .opencode/
 

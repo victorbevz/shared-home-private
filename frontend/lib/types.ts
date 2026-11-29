@@ -51,6 +51,8 @@ export type Expense = {
   created_by: string;
   created_at: string;
   shares: ExpenseShare[];
+  reversed: boolean;
+  bill_id: string | null;
 };
 
 export type BalanceItem = {
@@ -161,4 +163,59 @@ export type DashboardSummary = {
     completed: boolean;
     is_overdue: boolean;
   }>;
+};
+
+export type Bill = {
+  id: string;
+  home_id: string;
+  title: string;
+  amount_minor: number;
+  currency: string;
+  cadence_days: number;
+  next_due_date: string;
+  created_by: string;
+};
+
+export type BillCharge = {
+  id: string;
+  expense_id: string;
+  bill_id: string;
+  next_due_date: string;
+};
+
+export type CalendarEvent = {
+  id: string;
+  home_id: string;
+  title: string;
+  description: string | null;
+  starts_at: string;
+  ends_at: string;
+  archived: boolean;
+  created_by: string;
+};
+
+export type InventoryItem = {
+  id: string;
+  home_id: string;
+  name: string;
+  quantity: string | null;
+  added_to_shopping_at: string | null;
+  created_by: string;
+};
+
+export type RotationDuty = {
+  id: string;
+  home_id: string;
+  title: string;
+  member_ids: string[];
+  current_user_id: string;
+  entries: RotationEntry[];
+};
+
+export type RotationEntry = {
+  id: string;
+  duty_id: string;
+  sequence: number;
+  user_id: string;
+  assigned_at: string;
 };

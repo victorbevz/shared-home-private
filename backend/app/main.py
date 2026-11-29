@@ -4,6 +4,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.api.expansion import router as expansion_router
 from app.api.expenses import router as expenses_router
 from app.api.health import router as health_router
 from app.api.homes import router as homes_router
@@ -16,6 +17,7 @@ app.include_router(me_router)
 app.include_router(homes_router)
 app.include_router(expenses_router)
 app.include_router(household_router)
+app.include_router(expansion_router)
 
 ERROR_CODES = {
     401: "unauthorized",

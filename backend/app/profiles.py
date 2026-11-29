@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import Depends
+from sqlalchemy.dialects.postgresql import insert
 
 from app.auth import CurrentUserDep
 from app.db import DbDep
@@ -15,9 +16,15 @@ def ensure_profile(db: DbDep, current_user: CurrentUserDep) -> Profile:
         )
         if not display_name.strip():
             display_name = str(current_user.id)
-        profile = Profile(id=current_user.id, display_name=display_name)
-        db.add(profile)
+        db.execute(
+            insert(Profile)
+            .values(id=current_user.id, display_name=display_name)
+            .on_conflict_do_nothing(index_elements=["id"])
+        )
         db.commit()
+        profile = db.get(Profile, current_user.id)
+        if profile is None:
+            raise RuntimeError("Profile creation did not produce a row.")
     return profile
 
 

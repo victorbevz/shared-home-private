@@ -11,6 +11,7 @@ from sqlalchemy import func, select, text
 from app.db import DbDep
 from app.models import (
     Expense,
+    ExpenseReversal,
     ExpenseShare,
     IdempotencyRecord,
     Membership,
@@ -100,18 +101,47 @@ def store_idempotency(
     )
 
 
-def _sums(db: DbDep, model: Any, column: Any, home_id: UUID) -> dict[UUID, int]:
-    rows = db.execute(
+def _sums(
+    db: DbDep,
+    model: Any,
+    column: Any,
+    home_id: UUID,
+    excluded_column: Any | None = None,
+    excluded_ids: set[UUID] | None = None,
+) -> dict[UUID, int]:
+    query = (
         select(column.label("user_id"), func.sum(model.amount_minor).label("total"))
         .where(model.home_id == home_id)
         .group_by(column)
-    ).all()
+    )
+    if excluded_column is not None and excluded_ids:
+        query = query.where(excluded_column.not_in(excluded_ids))
+    rows = db.execute(query).all()
     return {row[0]: int(row[1] or 0) for row in rows}
 
 
 def calculate_balances(db: DbDep, home_id: UUID) -> dict[str, Any]:
-    paid = _sums(db, Expense, Expense.payer_id, home_id)
-    owed = _sums(db, ExpenseShare, ExpenseShare.user_id, home_id)
+    reversed_ids = set(
+        db.execute(
+            select(ExpenseReversal.expense_id).where(ExpenseReversal.home_id == home_id)
+        ).scalars().all()
+    )
+    paid = _sums(
+        db,
+        Expense,
+        Expense.payer_id,
+        home_id,
+        Expense.id,
+        reversed_ids,
+    )
+    owed = _sums(
+        db,
+        ExpenseShare,
+        ExpenseShare.user_id,
+        home_id,
+        ExpenseShare.expense_id,
+        reversed_ids,
+    )
     sent = _sums(db, Settlement, Settlement.sender_id, home_id)
     received = _sums(db, Settlement, Settlement.recipient_id, home_id)
 

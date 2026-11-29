@@ -17,7 +17,7 @@ from app.money import (
     request_digest,
     store_idempotency,
 )
-from app.models import Expense, ExpenseShare, Home, Membership, Settlement
+from app.models import Expense, ExpenseReversal, ExpenseShare, Home, Membership, Settlement
 from app.profiles import CurrentProfileDep
 
 router = APIRouter(prefix="/api/v1", tags=["money"])
@@ -59,6 +59,8 @@ class ExpenseResponse(BaseModel):
     payer_id: UUID
     created_by: UUID
     created_at: datetime
+    reversed: bool = False
+    bill_id: UUID | None = None
     shares: list[ShareResponse]
 
 
@@ -154,12 +156,39 @@ class SettlementCreate(BaseModel):
     sender_id: UUID | None = None
 
 
+class ExpenseReversalResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    expense_id: UUID
+    reason: str | None = None
+    created_by: UUID
+    created_at: datetime
+
+
+class ExpenseReversalCreate(BaseModel):
+    reason: str | None = Field(default=None, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def clean_reason(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("must not be blank")
+        return cleaned
+
+
 def _expense_response(db: DbDep, expense: Expense) -> ExpenseResponse:
     shares = db.execute(
         select(ExpenseShare)
         .where(ExpenseShare.expense_id == expense.id)
         .order_by(ExpenseShare.user_id)
     ).scalars().all()
+    reversed_expense = db.execute(
+        select(ExpenseReversal.id).where(ExpenseReversal.expense_id == expense.id)
+    ).first() is not None
     return ExpenseResponse(
         id=expense.id,
         home_id=expense.home_id,
@@ -172,6 +201,8 @@ def _expense_response(db: DbDep, expense: Expense) -> ExpenseResponse:
         payer_id=expense.payer_id,
         created_by=expense.created_by,
         created_at=expense.created_at,
+        reversed=reversed_expense,
+        bill_id=expense.bill_id,
         shares=[ShareResponse(user_id=share.user_id, amount_minor=share.amount_minor) for share in shares],
     )
 
@@ -191,12 +222,12 @@ def list_expenses(
     db: DbDep,
     profile: CurrentProfileDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    cursor: str | None = None,
+    cursor: UUID | None = None,
 ) -> ExpenseListResponse:
     require_membership(db, profile, home_id)
     query = select(Expense).where(Expense.home_id == home_id).order_by(Expense.id.desc())
-    if cursor:
-        query = query.where(Expense.id < UUID(cursor))
+    if cursor is not None:
+        query = query.where(Expense.id < cursor)
     expenses = db.execute(query.limit(limit + 1)).scalars().all()
     return ExpenseListResponse(
         items=[_expense_response(db, expense) for expense in expenses[:limit]],
@@ -217,6 +248,7 @@ def create_expense(
     if home is None:
         raise HTTPException(status_code=404, detail="Home not found.")
 
+    lock_home(db, home_id)
     digest = request_digest(payload)
     cached = begin_idempotency(db, profile.id, home_id, "expense_create", idempotency_key, digest)
     if cached is not None:
@@ -280,20 +312,31 @@ def update_expense(
     expense = _get_expense(db, home_id, expense_id)
     if expense.created_by != profile.id and membership.role != "owner":
         raise HTTPException(status_code=403, detail="Only the author or owner can edit this expense.")
+    if db.execute(
+        select(ExpenseReversal.id).where(ExpenseReversal.expense_id == expense.id)
+    ).first() is not None:
+        raise HTTPException(status_code=409, detail="Reversed expenses cannot be edited.")
 
     members = _active_member_ids(db, home_id)
-    payer_id = payload.payer_id or expense.payer_id
-    if payer_id not in members:
+    participant_ids = list(
+        db.execute(
+            select(ExpenseShare.user_id)
+            .where(ExpenseShare.expense_id == expense.id)
+            .order_by(ExpenseShare.user_id)
+        ).scalars().all()
+    )
+    if payload.payer_id is not None and payload.payer_id not in members:
         raise HTTPException(status_code=422, detail="Payer is not an active member.")
 
     for field in ("title", "description", "category", "amount_minor", "spent_on"):
         value = getattr(payload, field)
         if value is not None:
             setattr(expense, field, value)
-    expense.payer_id = payer_id
+    if payload.payer_id is not None:
+        expense.payer_id = payload.payer_id
 
     db.execute(delete(ExpenseShare).where(ExpenseShare.expense_id == expense.id))
-    for user_id, amount in equal_split(expense.amount_minor, members).items():
+    for user_id, amount in equal_split(expense.amount_minor, participant_ids).items():
         db.add(
             ExpenseShare(
                 id=uuid4(),
@@ -315,8 +358,57 @@ def delete_expense(
     expense = _get_expense(db, home_id, expense_id)
     if expense.created_by != profile.id and membership.role != "owner":
         raise HTTPException(status_code=403, detail="Only the author or owner can delete this expense.")
+    if db.execute(
+        select(ExpenseReversal.id).where(ExpenseReversal.expense_id == expense.id)
+    ).first() is not None:
+        raise HTTPException(status_code=409, detail="Reversed expenses cannot be deleted.")
     db.delete(expense)
     db.commit()
+
+
+@router.post("/homes/{home_id}/expenses/{expense_id}/reversal", status_code=201)
+def reverse_expense(
+    home_id: UUID,
+    expense_id: UUID,
+    payload: ExpenseReversalCreate,
+    db: DbDep,
+    profile: CurrentProfileDep,
+    idempotency_key: IdempotencyKeyDep,
+) -> ExpenseReversalResponse:
+    membership = require_membership(db, profile, home_id)
+    expense = _get_expense(db, home_id, expense_id)
+    if expense.created_by != profile.id and membership.role != "owner":
+        raise HTTPException(status_code=403, detail="Only the author or owner can reverse this expense.")
+
+    lock_home(db, home_id)
+    digest = request_digest(payload)
+    cached = begin_idempotency(
+        db, profile.id, home_id, "expense_reverse", idempotency_key, digest
+    )
+    if cached is not None:
+        return ExpenseReversalResponse.model_validate(cached)
+
+    existing = db.execute(
+        select(ExpenseReversal).where(ExpenseReversal.expense_id == expense.id)
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="Expense already reversed.")
+
+    reversal = ExpenseReversal(
+        id=uuid4(),
+        home_id=home_id,
+        expense_id=expense.id,
+        reason=payload.reason,
+        created_by=profile.id,
+    )
+    db.add(reversal)
+    db.flush()
+    response = ExpenseReversalResponse.model_validate(reversal).model_dump(mode="json")
+    store_idempotency(
+        db, profile.id, home_id, "expense_reverse", idempotency_key, digest, response
+    )
+    db.commit()
+    return ExpenseReversalResponse.model_validate(response)
 
 
 @router.get("/homes/{home_id}/balances")
@@ -331,12 +423,12 @@ def list_settlements(
     db: DbDep,
     profile: CurrentProfileDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    cursor: str | None = None,
+    cursor: UUID | None = None,
 ) -> SettlementListResponse:
     require_membership(db, profile, home_id)
     query = select(Settlement).where(Settlement.home_id == home_id).order_by(Settlement.id.desc())
-    if cursor:
-        query = query.where(Settlement.id < UUID(cursor))
+    if cursor is not None:
+        query = query.where(Settlement.id < cursor)
     rows = db.execute(query.limit(limit + 1)).scalars().all()
     return SettlementListResponse(
         items=[SettlementResponse.model_validate(row) for row in rows[:limit]],

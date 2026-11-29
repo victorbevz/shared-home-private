@@ -1,456 +1,540 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { apiFetch, ApiError, jsonBody } from "@/lib/api";
-import { createClient } from "@/lib/supabase/client";
-import type { DashboardSummary, Home, ListResponse, Profile } from "@/lib/types";
+import AppShell from "@/components/app-shell";
+import {
+  EmptyState,
+  ErrorState,
+  Icon,
+  ListRow,
+  PageHeader,
+  formatDate,
+  formatDateTime,
+  money,
+  type IconName,
+} from "@/components/ui";
+import { apiFetch, ApiError } from "@/lib/api";
+import type {
+  Bill,
+  CalendarEvent,
+  DashboardActivity,
+  DashboardSummary,
+  Expense,
+  Home,
+  ListResponse,
+  Profile,
+} from "@/lib/types";
 
-const ACTIVE_HOME_KEY = "shared-home-active-home";
+type DashboardData = DashboardSummary;
 
-function formatMoney(minor: number, currency: string): string {
-  try {
-    return new Intl.NumberFormat(undefined, {
-      style: "currency",
-      currency,
-    }).format(minor / 100);
-  } catch {
-    return `${(minor / 100).toFixed(2)} ${currency}`;
+const ACTIVE_KEY = "shared-home-active-home";
+
+function shortTodayLabel(timeZone?: string): string {
+  return new Intl.DateTimeFormat(undefined, {
+    timeZone: timeZone || undefined,
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  }).format(new Date());
+}
+
+function homeToday(timeZone?: string): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: timeZone || undefined,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+function compactMoney(minor: number, currency: string): string {
+  return new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency,
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }).format(minor / 100);
+}
+
+function titleCase(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function categoryAccent(category?: string | null) {
+  const value = (category ?? "").toLowerCase();
+  if (/food|grocer|restaurant|coffee|meal/.test(value)) {
+    return { accent: "var(--orange)", tint: "var(--orange-soft)" };
   }
+  if (/transport|fuel|car|taxi|train|bus/.test(value)) {
+    return { accent: "var(--blue)", tint: "var(--blue-soft)" };
+  }
+  if (/home|rent|util|bill|insurance/.test(value)) {
+    return { accent: "var(--purple)", tint: "var(--purple-soft)" };
+  }
+  if (/health|med|doctor|gym|fitness/.test(value)) {
+    return { accent: "var(--teal)", tint: "var(--teal-soft)" };
+  }
+  if (/fun|entertain|trip|holiday|game/.test(value)) {
+    return { accent: "var(--indigo)", tint: "var(--indigo-soft)" };
+  }
+  return { accent: "var(--accent)", tint: "var(--accent-soft)" };
+}
+
+function activityPresentation(
+  item: DashboardActivity,
+  expenses: Expense[],
+  balances: DashboardData["balances"],
+): { icon: IconName; accent: string; detail: string } {
+  const date = formatDate(item.at);
+  if (item.kind === "expense") {
+    const expense = expenses.find((candidate) => candidate.id === item.id);
+    const category = expense?.category?.trim();
+    const tone = categoryAccent(category);
+    const parts = [category ? titleCase(category) : "Expense"];
+    if (expense) parts.push(money(expense.amount_minor, expense.currency));
+    const payer = expense
+      ? balances.find((balance) => balance.user_id === expense.payer_id)?.display_name
+      : null;
+    if (payer) parts.push(payer);
+    parts.push(date);
+    return { icon: "wallet", accent: tone.accent, detail: parts.join(" · ") };
+  }
+  if (item.kind === "shopping") {
+    return { icon: "cart", accent: "var(--orange)", detail: `Shopping · ${date}` };
+  }
+  if (item.kind === "task") {
+    return { icon: "check", accent: "var(--teal)", detail: `Task · ${date}` };
+  }
+  return { icon: "repeat", accent: "var(--purple)", detail: `Settlement · ${date}` };
+}
+
+function DashboardCard({
+  href,
+  label,
+  icon,
+  value,
+  detail,
+  accent,
+  tint,
+  valueColor,
+  className = "",
+  compact = false,
+  children,
+}: {
+  href: string;
+  label: string;
+  icon: IconName;
+  value: ReactNode;
+  detail?: ReactNode;
+  accent: string;
+  tint: string;
+  valueColor?: string;
+  className?: string;
+  compact?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      className={`ui-group dashboard-card ${compact ? "dashboard-card-compact" : ""} ${className} no-underline`}
+    >
+      <span className="dashboard-card-bar" style={{ background: accent }} />
+      <span className="dashboard-card-head">
+        <span className="dashboard-icon-chip" style={{ background: tint, color: accent }}>
+          <Icon name={icon} size={16} />
+        </span>
+        <span className="dashboard-card-label">{label}</span>
+      </span>
+      <span className="dashboard-card-value" style={valueColor ? { color: valueColor } : undefined}>
+        {value}
+      </span>
+      {detail ? <span className="dashboard-card-detail">{detail}</span> : null}
+      {children}
+    </Link>
+  );
+}
+
+function SpendingChart({
+  expenses,
+  currency,
+  partial,
+}: {
+  expenses: Expense[];
+  currency: string;
+  partial: boolean;
+}) {
+  const months = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const expense of expenses) {
+      if (expense.reversed) continue;
+      const key = expense.spent_on.slice(0, 7);
+      totals.set(key, (totals.get(key) ?? 0) + expense.amount_minor);
+    }
+    return [...totals.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .slice(-6)
+      .map(([key, value]) => ({
+        key,
+        value,
+        label: new Intl.DateTimeFormat(undefined, { month: "short" }).format(
+          new Date(`${key}-01T12:00:00`),
+        ),
+      }));
+  }, [expenses]);
+
+  if (months.length === 0) {
+    return <EmptyState icon="wallet" title="No expenses yet" message="Add an expense to see your spending trend." />;
+  }
+
+  const max = Math.max(...months.map((month) => month.value), 1);
+  const total = months.reduce((sum, month) => sum + month.value, 0);
+  const average = Math.round(total / months.length);
+  const peak = months.reduce((best, month) => (month.value > best.value ? month : best), months[0]);
+  const latestKey = months[months.length - 1].key;
+  const description = months
+    .map((month) => `${month.label} ${money(month.value, currency)}`)
+    .join(", ");
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <span className="ui-muted text-xs">
+          Loaded total{" "}
+          <strong className="text-[13px] font-semibold" style={{ color: "var(--text)" }}>
+            {money(total, currency)}
+          </strong>
+        </span>
+        <span className="ui-muted text-xs">Avg {compactMoney(average, currency)} / mo</span>
+      </div>
+      <div className="dashboard-chart mt-3" role="img" aria-label={`Monthly spending: ${description}`}>
+        {months.map((month) => (
+          <div key={month.key} className="dashboard-chart-column">
+            <span className="dashboard-chart-value">{compactMoney(month.value, currency)}</span>
+            <div className="dashboard-chart-track">
+              <div
+                className="dashboard-chart-bar"
+                style={{
+                  height: `${Math.max((month.value / max) * 100, 5)}%`,
+                  background: month.key === latestKey ? "var(--indigo)" : "var(--accent)",
+                }}
+                title={`${month.label}: ${money(month.value, currency)}`}
+              />
+            </div>
+            <span className="dashboard-chart-label">{month.label}</span>
+          </div>
+        ))}
+      </div>
+      <p className="ui-muted mt-2 text-[11px]">
+        Peak {peak.label} · {money(peak.value, currency)} · loaded, non-reversed expenses
+      </p>
+      {partial ? (
+        <p className="mt-1 text-[11px] font-medium" style={{ color: "var(--orange)" }}>
+          Partial data — totals cover the loaded records only.
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 export default function DashboardContent() {
-  const router = useRouter();
-  const [profile, setProfile] = useState<Profile | null>(null);
   const [homes, setHomes] = useState<Home[]>([]);
-  const [activeHomeId, setActiveHomeId] = useState<string | null>(null);
-  const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const [summaryLoading, setSummaryLoading] = useState(false);
-  const [summaryError, setSummaryError] = useState<string | null>(null);
-  const [displayName, setDisplayName] = useState("");
-  const [newHomeName, setNewHomeName] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [homeId, setHomeId] = useState<string | null>(null);
+  const [data, setData] = useState<DashboardData | null>(null);
+  const [bills, setBills] = useState<Bill[]>([]);
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [expensesPartial, setExpensesPartial] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"profile" | "home" | null>(null);
-  const [attempt, setAttempt] = useState(0);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    let cancelled = false;
-
-    async function load() {
-      setLoading(true);
-      setError(null);
+    let alive = true;
+    void (async () => {
       try {
-        const [profileData, homesData] = await Promise.all([
-          apiFetch<Profile>("/profile"),
+        const [homeList, me] = await Promise.all([
           apiFetch<ListResponse<Home>>("/homes"),
+          apiFetch<Profile>("/profile"),
         ]);
-        if (cancelled) return;
-        setProfile(profileData);
-        setDisplayName(profileData.display_name);
-        setHomes(homesData.items);
-        const stored = window.localStorage.getItem(ACTIVE_HOME_KEY);
-        const active =
-          stored && homesData.items.some((home) => home.id === stored)
-            ? stored
-            : (homesData.items[0]?.id ?? null);
-        setActiveHomeId(active);
-        if (active) window.localStorage.setItem(ACTIVE_HOME_KEY, active);
+        if (!alive) return;
+        setHomes(homeList.items);
+        setProfile(me);
+        const stored = window.localStorage.getItem(ACTIVE_KEY);
+        const selected = homeList.items.find((home) => home.id === stored) ?? homeList.items[0] ?? null;
+        setHomeId(selected?.id ?? null);
       } catch (cause) {
-        if (cancelled) return;
-        if (cause instanceof ApiError && cause.status === 401) {
-          await createClient().auth.signOut();
-          router.replace("/login");
-          return;
-        }
-        setError("Could not load your account. Please try again.");
-      } finally {
-        if (!cancelled) setLoading(false);
+        if (alive) setError(cause instanceof ApiError ? cause.message : "Could not load your homes.");
       }
-    }
-
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [attempt, router]);
-
-  useEffect(() => {
-    if (!activeHomeId) {
-      setSummary(null);
-      setSummaryError(null);
-      return;
-    }
-    let cancelled = false;
-    setSummary(null);
-    setSummaryLoading(true);
-    setSummaryError(null);
-    apiFetch<DashboardSummary>(`/homes/${activeHomeId}/dashboard`)
-      .then((data) => {
-        if (!cancelled) setSummary(data);
-      })
-      .catch((cause: unknown) => {
-        if (!cancelled) {
-          setSummary(null);
-          setSummaryError(
-            cause instanceof ApiError && cause.status === 404
-              ? "Home not found or you are not a member."
-              : "Could not load the home summary.",
-          );
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setSummaryLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeHomeId, attempt]);
-
-  const signOut = useCallback(async () => {
-    await createClient().auth.signOut();
-    router.replace("/login");
-    router.refresh();
-  }, [router]);
-
-  const selectHome = useCallback((id: string) => {
-    setActiveHomeId(id);
-    window.localStorage.setItem(ACTIVE_HOME_KEY, id);
+    })();
+    return () => { alive = false; };
   }, []);
 
-  const saveProfile = useCallback(
-    async (event: React.FormEvent<HTMLFormElement>) => {
-      event.preventDefault();
-      if (!displayName.trim()) {
-        setError("Display name is required.");
-        return;
-      }
-      setError(null);
-      setBusy("profile");
-      try {
-        const updated = await apiFetch<Profile>("/profile", {
-          method: "PATCH",
-          body: jsonBody({ display_name: displayName.trim() }),
-        });
-        setProfile(updated);
-      } catch (cause) {
-        setError(cause instanceof ApiError ? cause.message : "Could not save your name.");
-      } finally {
-        setBusy(null);
-      }
-    },
-    [displayName],
-  );
+  const loadHome = useCallback(async (id: string) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [summary, billList, eventList, expenseLoad] = await Promise.all([
+        apiFetch<DashboardData>(`/homes/${id}/dashboard`),
+        apiFetch<ListResponse<Bill>>(`/homes/${id}/bills`),
+        apiFetch<ListResponse<CalendarEvent>>(`/homes/${id}/calendar`),
+        (async () => {
+          const items: Expense[] = [];
+          let cursor: string | null = null;
+          for (let page = 0; page < 10; page += 1) {
+            const query: string = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+            const result: ListResponse<Expense> = await apiFetch<ListResponse<Expense>>(`/homes/${id}/expenses${query}`);
+            items.push(...result.items);
+            cursor = result.next_cursor ?? null;
+            if (!cursor) break;
+          }
+          return { items, partial: cursor !== null };
+        })(),
+      ]);
+      setData(summary);
+      setBills(billList.items);
+      setEvents(eventList.items);
+      setExpenses(expenseLoad.items);
+      setExpensesPartial(expenseLoad.partial);
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "Could not load the dashboard.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  const createHome = useCallback(
-    async (event: React.FormEvent<HTMLFormElement>) => {
-      event.preventDefault();
-      const name = newHomeName.trim();
-      if (!name) {
-        setError("Home name is required.");
-        return;
-      }
-      setError(null);
-      setBusy("home");
-      try {
-        const home = await apiFetch<Home>("/homes", {
-          method: "POST",
-          body: jsonBody({ name }),
-        });
-        const nextHomes = [home, ...homes];
-        setHomes(nextHomes);
-        setNewHomeName("");
-        selectHome(home.id);
-      } catch (cause) {
-        setError(cause instanceof ApiError ? cause.message : "Could not create the home.");
-      } finally {
-        setBusy(null);
-      }
-    },
-    [homes, newHomeName, selectHome],
-  );
+  useEffect(() => {
+    if (!homeId) return;
+    window.localStorage.setItem(ACTIVE_KEY, homeId);
+    void loadHome(homeId);
+  }, [homeId, loadHome]);
+
+  const home = homes.find((item) => item.id === homeId) ?? null;
+  const currency = data?.currency ?? home?.currency ?? "USD";
+  const today = homeToday(home?.time_zone);
+  const todayTasks = (data?.tasks ?? []).filter((task) => task.due_date === today && !task.completed);
+  const overdueTasks = (data?.tasks ?? []).filter((task) => task.is_overdue);
+  const upcomingBills = bills.filter((bill) => bill.next_due_date >= today).slice(0, 3);
+  const upcomingEvents = events
+    .filter((event) => !event.archived && event.starts_at.slice(0, 10) >= today)
+    .slice(0, 3);
+
+  const balanceAccent = data
+    ? data.balance_minor > 0
+      ? "var(--success)"
+      : data.balance_minor < 0
+        ? "var(--destructive)"
+        : "var(--accent)"
+    : "var(--accent)";
+  const balanceTint = data
+    ? data.balance_minor > 0
+      ? "var(--success-soft)"
+      : data.balance_minor < 0
+        ? "var(--destructive-soft)"
+        : "var(--accent-soft)"
+    : "var(--accent-soft)";
+  const balanceDetail = data
+    ? data.balance_minor > 0
+      ? "Others owe you"
+      : data.balance_minor < 0
+        ? "You owe others"
+        : "All settled"
+    : "";
+  const activeMemberCount = data
+    ? data.balances.filter((balance) => balance.is_active).length || data.member_count
+    : 0;
+  const unsettledCount = data?.balances.filter((balance) => balance.net_minor !== 0).length ?? 0;
+  const taskProgress = data && data.task_total_count
+    ? Math.round((data.completed_task_count / data.task_total_count) * 100)
+    : 0;
+
+  if (!homeId) {
+    return (
+      <AppShell homeId="">
+        <div className="ui-page">
+          <PageHeader title="Overview" homeHref="/dashboard" subtitle={shortTodayLabel()} />
+          {error ? <ErrorState message={error} /> : <EmptyState icon="home" title="Create a household" message="Add a household to start tracking your home." actionHref="/homes/new" actionLabel="New household" />}
+        </div>
+      </AppShell>
+    );
+  }
+
+  const quickActions: Array<{ href: string; label: string; icon: IconName; accent: string; tint: string }> = [
+    { href: `/homes/${homeId}/shopping/new`, label: "Add item", icon: "cart", accent: "var(--orange)", tint: "var(--orange-soft)" },
+    { href: `/homes/${homeId}/tasks/new`, label: "Add task", icon: "check", accent: "var(--teal)", tint: "var(--teal-soft)" },
+    { href: `/homes/${homeId}/calendar/new`, label: "Add event", icon: "calendar", accent: "var(--purple)", tint: "var(--purple-soft)" },
+  ];
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-3xl flex-col gap-6 px-5 py-8 sm:px-8">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-emerald-700">
-            Shared Home
-          </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">Dashboard</h1>
-        </div>
-        <button
-          type="button"
-          onClick={() => void signOut()}
-          className="min-h-11 rounded-lg border border-slate-300 px-4 text-sm font-medium hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-emerald-600"
-        >
-          Sign out
-        </button>
-      </header>
+    <AppShell homeId={homeId}>
+      <div className="ui-page">
+        <PageHeader
+          title="Overview"
+          subtitle={shortTodayLabel(home?.time_zone)}
+          homeHref="/dashboard"
+          actions={
+            <Link
+              href={`/homes/${homeId}/expenses/new`}
+              className="ui-button ui-button-primary dashboard-add-expense"
+              aria-label="Add expense"
+            >
+              <Icon name="plus" size={18} />
+              <span className="dashboard-add-expense-label">Add expense</span>
+            </Link>
+          }
+        />
+        {error ? <ErrorState message={error} /> : null}
+        {loading && !data ? <p className="ui-muted py-8 text-center">Loading overview…</p> : null}
 
-      {error ? (
-        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-          {error}
-        </div>
-      ) : null}
+        {data ? (
+          <div className="dashboard-stack">
+            <section className="dashboard-money-grid" aria-label="Financial summary">
+              <DashboardCard
+                href={`/homes/${homeId}/expenses`}
+                label="Personal balance"
+                icon="wallet"
+                value={money(data.balance_minor, currency)}
+                detail={balanceDetail}
+                accent={balanceAccent}
+                tint={balanceTint}
+                valueColor={balanceAccent}
+                className="dashboard-card-balance"
+              />
+              <DashboardCard
+                href={`/homes/${homeId}/expenses`}
+                label="Total expenses"
+                icon="wallet"
+                value={money(data.total_expenses_minor, currency)}
+                detail="All recorded household spending"
+                accent="var(--blue)"
+                tint="var(--blue-soft)"
+                valueColor="var(--blue)"
+                compact
+              />
+              <DashboardCard
+                href={`/homes/${homeId}/bills`}
+                label="Upcoming bills"
+                icon="repeat"
+                value={upcomingBills.length}
+                detail={upcomingBills[0] ? `Next: ${upcomingBills[0].title} · ${formatDate(upcomingBills[0].next_due_date)}` : "No bills scheduled"}
+                accent="var(--orange)"
+                tint="var(--orange-soft)"
+                valueColor="var(--orange)"
+                compact
+              />
+            </section>
 
-      {loading ? (
-        <p className="text-sm text-slate-600" aria-live="polite">
-          Loading your homes…
-        </p>
-      ) : (
-        <>
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-            <h2 className="text-lg font-semibold">Your profile</h2>
-            <form onSubmit={(event) => void saveProfile(event)} className="mt-4 flex flex-col gap-3 sm:flex-row">
-              <label className="flex-1 text-sm font-medium">
-                Display name
-                <input
-                  value={displayName}
-                  onChange={(event) => setDisplayName(event.target.value)}
-                  required
-                  maxLength={100}
-                  className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3 text-base"
-                />
-              </label>
-              <button
-                type="submit"
-                disabled={busy === "profile"}
-                className="min-h-11 self-end rounded-lg bg-emerald-700 px-5 text-sm font-semibold text-white disabled:opacity-60"
-              >
-                {busy === "profile" ? "Saving…" : "Save"}
-              </button>
-            </form>
-            {profile ? (
-              <p className="mt-3 break-all text-xs text-slate-500">Account ID: {profile.id}</p>
-            ) : null}
-          </section>
-
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-            <h2 className="text-lg font-semibold">Homes</h2>
-            {homes.length === 0 ? (
-              <p className="mt-2 text-sm text-slate-600">You are not a member of any home yet. Create one or accept an invitation.</p>
-            ) : (
-              <ul className="mt-4 space-y-3">
-                {homes.map((home) => (
-                  <li
-                    key={home.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-3"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => selectHome(home.id)}
-                      aria-pressed={activeHomeId === home.id}
-                      className="min-h-11 text-left text-sm font-medium focus-visible:ring-2 focus-visible:ring-emerald-600"
-                    >
-                      {home.name}
-                      {activeHomeId === home.id ? (
-                        <span className="ml-2 text-xs font-normal text-emerald-700">Active</span>
-                      ) : null}
-                      <span className="block text-xs font-normal text-slate-500">
-                        {home.currency} · {home.time_zone}
-                      </span>
-                    </button>
-                    <Link
-                      href={`/homes/${home.id}`}
-                      className="inline-flex min-h-11 items-center rounded-lg bg-slate-900 px-4 text-sm font-medium text-white"
-                    >
-                      Manage
-                    </Link>
-                  </li>
+            <section className="dashboard-quick-section" aria-label="Quick actions">
+              <h2 className="ui-group-title">Quick actions</h2>
+              <div className="dashboard-quick-grid">
+                {quickActions.map((action) => (
+                  <Link key={action.href} href={action.href} className="dashboard-quick-action">
+                    <span className="dashboard-icon-chip" style={{ background: action.tint, color: action.accent }}>
+                      <Icon name={action.icon} size={17} />
+                    </span>
+                    <span>{action.label}</span>
+                  </Link>
                 ))}
-              </ul>
-            )}
-
-            <form onSubmit={(event) => void createHome(event)} className="mt-5 flex flex-col gap-3 border-t border-slate-100 pt-5 sm:flex-row">
-              <label className="flex-1 text-sm font-medium">
-                New home name
-                <input
-                  value={newHomeName}
-                  onChange={(event) => setNewHomeName(event.target.value)}
-                  required
-                  maxLength={200}
-                  className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3 text-base"
-                />
-              </label>
-              <button
-                type="submit"
-                disabled={busy === "home"}
-                className="min-h-11 self-end rounded-lg bg-emerald-700 px-5 text-sm font-semibold text-white disabled:opacity-60"
-              >
-                {busy === "home" ? "Creating…" : "Create home"}
-              </button>
-            </form>
-            <p className="mt-3 text-xs text-slate-500">
-              Received an invitation? <Link href="/invite" className="font-medium text-emerald-700 underline">Enter your invite code</Link>.
-            </p>
-          </section>
-
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-            <h2 className="text-lg font-semibold">Home summary</h2>
-            {summaryLoading ? (
-              <p className="mt-2 text-sm text-slate-600" aria-live="polite">Loading summary…</p>
-            ) : summaryError ? (
-              <div role="alert" className="mt-2 flex flex-wrap items-center gap-3 text-sm text-red-700">
-                <span>{summaryError}</span>
-                <button
-                  type="button"
-                  onClick={() => setAttempt((value) => value + 1)}
-                  className="min-h-11 rounded-lg border border-red-300 px-3 font-semibold"
-                >
-                  Retry
-                </button>
               </div>
-            ) : !activeHomeId ? (
-              <p className="mt-2 text-sm text-slate-600">Create a home to see its summary.</p>
-            ) : summary ? (
-              <>
-                <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <div className="min-w-0 rounded-lg border border-slate-200 p-3">
-                    <p className="text-xs uppercase tracking-wide text-slate-500">Your balance</p>
-                    <p className="mt-1 break-words text-lg font-semibold">
-                      {formatMoney(summary.balance_minor, summary.currency)}
-                    </p>
-                  </div>
-                  <div className="min-w-0 rounded-lg border border-slate-200 p-3">
-                    <p className="text-xs uppercase tracking-wide text-slate-500">Expenses</p>
-                    <p className="mt-1 break-words text-lg font-semibold">
-                      {formatMoney(summary.total_expenses_minor, summary.currency)}
-                    </p>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Settled {formatMoney(summary.total_settlements_minor, summary.currency)} · {summary.settlement_count} payments
-                    </p>
-                  </div>
-                  <div className="min-w-0 rounded-lg border border-slate-200 p-3">
-                    <p className="text-xs uppercase tracking-wide text-slate-500">Shopping</p>
-                    <p className="mt-1 text-lg font-semibold">{summary.open_shopping_count} to buy</p>
-                    <p className="mt-1 text-xs text-slate-500">{summary.purchased_shopping_count} bought</p>
-                  </div>
-                  <div className="min-w-0 rounded-lg border border-slate-200 p-3">
-                    <p className="text-xs uppercase tracking-wide text-slate-500">Tasks</p>
-                    <p className="mt-1 text-lg font-semibold">
-                      {summary.open_task_count} open
-                      {summary.overdue_task_count ? (
-                        <span className="ml-2 text-xs font-medium text-red-700">{summary.overdue_task_count} overdue</span>
-                      ) : null}
-                    </p>
-                    <p className="mt-1 text-xs text-slate-500">
-                      {summary.completed_task_count}/{summary.task_total_count} done · {summary.upcoming_task_count} due within 7 days
-                    </p>
-                  </div>
-                </div>
+            </section>
 
-                <div className="mt-4 flex flex-wrap gap-2" aria-label="Quick actions">
-                  <Link href={`/homes/${summary.home_id}/expenses#expense-form`} className="inline-flex min-h-11 items-center rounded-lg bg-emerald-700 px-4 text-sm font-semibold text-white">
-                    Add expense
-                  </Link>
-                  <Link href={`/homes/${summary.home_id}/expenses#settlement-form`} className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-4 text-sm font-medium">
-                    Settle up
-                  </Link>
-                  <Link href={`/homes/${summary.home_id}/shopping#new-item`} className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-4 text-sm font-medium">
-                    Add item
-                  </Link>
-                  <Link href={`/homes/${summary.home_id}/tasks#new-task`} className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-4 text-sm font-medium">
-                    New task
-                  </Link>
+            <section className="dashboard-insights-section ui-grid" aria-label="Spending and agenda">
+              <div className="ui-group p-4 sm:p-5">
+                <div className="mb-3 flex items-baseline justify-between gap-3">
+                  <h2 className="ui-section-title">Spending overview</h2>
+                  <span className="ui-muted text-xs">{expenses.length} records loaded</span>
                 </div>
-
-                <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-sm font-semibold">Shopping list</h3>
-                      <Link href={`/homes/${summary.home_id}/shopping`} className="text-xs font-medium text-emerald-700 underline">
-                        Open all
-                      </Link>
-                    </div>
-                    {summary.shopping_items.length === 0 ? (
-                      <p className="mt-2 text-sm text-slate-600">Nothing to buy.</p>
-                    ) : (
-                      <ul className="mt-2 space-y-1 text-sm text-slate-700">
-                        {summary.shopping_items.map((item) => (
-                          <li key={item.id} className="break-words">
-                            {item.name}
-                            {item.quantity ? <span className="text-slate-500"> · {item.quantity}</span> : null}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-sm font-semibold">Upcoming tasks</h3>
-                      <Link href={`/homes/${summary.home_id}/tasks`} className="text-xs font-medium text-emerald-700 underline">
-                        Open all
-                      </Link>
-                    </div>
-                    {summary.tasks.length === 0 ? (
-                      <p className="mt-2 text-sm text-slate-600">No open tasks.</p>
-                    ) : (
-                      <ul className="mt-2 space-y-1 text-sm text-slate-700">
-                        {summary.tasks.map((task) => (
-                          <li key={task.id} className="break-words">
-                            {task.title}
-                            {task.due_date ? (
-                              <span className={`ml-2 text-xs ${task.is_overdue ? "font-semibold text-red-700" : "text-slate-500"}`}>
-                                {task.due_date}{task.is_overdue ? " · overdue" : ""}
-                              </span>
-                            ) : null}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
+                <SpendingChart expenses={expenses} currency={currency} partial={expensesPartial} />
+              </div>
+              <div className="ui-group p-4 sm:p-5">
+                <div className="mb-2 flex items-baseline justify-between gap-3">
+                  <h2 className="ui-section-title">Today</h2>
+                  <Link href={`/homes/${homeId}/tasks`} className="text-sm font-semibold" style={{ color: "var(--accent)" }}>See all</Link>
                 </div>
+                {todayTasks.length === 0 && overdueTasks.length === 0 && upcomingBills.length === 0 && upcomingEvents.length === 0 ? (
+                  <EmptyState icon="check" title="Nothing due" message="Tasks, bills and events will appear here." />
+                ) : (
+                  <div className="ui-group">
+                    {overdueTasks.slice(0, 2).map((task) => (
+                      <ListRow key={`overdue-${task.id}`} icon="clock" iconColor="var(--destructive)" title={task.title} detail={`Overdue · ${formatDate(task.due_date ?? "")}`} href={`/homes/${homeId}/tasks`} />
+                    ))}
+                    {todayTasks.slice(0, 3).map((task) => (
+                      <ListRow key={task.id} icon="check" iconColor="var(--teal)" title={task.title} detail="Due today" href={`/homes/${homeId}/tasks`} />
+                    ))}
+                    {upcomingBills.map((bill) => (
+                      <ListRow key={bill.id} icon="repeat" iconColor="var(--orange)" title={bill.title} detail={`Bill · ${formatDate(bill.next_due_date)} · ${money(bill.amount_minor, bill.currency)}`} href={`/homes/${homeId}/bills`} />
+                    ))}
+                    {upcomingEvents.map((event) => (
+                      <ListRow key={event.id} icon="calendar" iconColor="var(--purple)" title={event.title} detail={formatDateTime(event.starts_at)} href={`/homes/${homeId}/calendar`} />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
 
-                <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-semibold">Member balances</h3>
-                    {summary.balances.length === 0 ? (
-                      <p className="mt-2 text-sm text-slate-600">No members yet.</p>
-                    ) : (
-                      <ul className="mt-2 space-y-1 text-sm text-slate-700">
-                        {summary.balances.map((balance) => (
-                          <li key={balance.user_id} className="flex flex-wrap justify-between gap-2 break-words">
-                            <span>{balance.display_name}{balance.is_active ? "" : " (inactive)"}</span>
-                            <span className="font-medium">{formatMoney(balance.net_minor, summary.currency)}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-sm font-semibold">Recent activity</h3>
-                      <Link href={`/homes/${summary.home_id}/expenses`} className="text-xs font-medium text-emerald-700 underline">
-                        Expenses
-                      </Link>
-                    </div>
-                    {summary.recent_activity.length === 0 ? (
-                      <p className="mt-2 text-sm text-slate-600">No activity yet.</p>
-                    ) : (
-                      <ul className="mt-2 space-y-1 text-sm text-slate-700">
-                        {summary.recent_activity.map((activity) => (
-                          <li key={`${activity.kind}-${activity.id}`} className="break-words">
-                            <span className="text-xs uppercase text-slate-500">{activity.kind}: </span>
-                            {activity.title}
-                            <span className="ml-2 text-xs text-slate-500">{activity.at.slice(0, 10)}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
+            <section className="dashboard-household-section ui-grid ui-grid-3" aria-label="Household summaries">
+              <DashboardCard
+                href={`/homes/${homeId}/shopping`}
+                label="Shopping"
+                icon="cart"
+                value={data.open_shopping_count}
+                detail={`${data.purchased_shopping_count} purchased`}
+                accent="var(--orange)"
+                tint="var(--orange-soft)"
+                valueColor="var(--orange)"
+              />
+              <DashboardCard
+                href={`/homes/${homeId}/tasks`}
+                label="Tasks"
+                icon="check"
+                value={data.open_task_count}
+                detail={`${data.completed_task_count} of ${data.task_total_count} completed`}
+                accent="var(--teal)"
+                tint="var(--teal-soft)"
+                valueColor="var(--teal)"
+              >
+                <div className="mt-3 h-1.5 overflow-hidden rounded-full" style={{ background: "var(--elevated)" }}>
+                  <div className="h-full rounded-full" style={{ width: `${taskProgress}%`, background: "var(--teal)" }} />
                 </div>
+              </DashboardCard>
+              <DashboardCard
+                href={`/homes/${homeId}/settings`}
+                label="Household"
+                icon="users"
+                value={activeMemberCount}
+                detail={unsettledCount === 0 ? "All settled up" : `${unsettledCount} with open balances`}
+                accent="var(--purple)"
+                tint="var(--purple-soft)"
+                valueColor="var(--purple)"
+              />
+            </section>
 
-                <p className="mt-4 text-xs text-slate-500">
-                  Last settlement: {summary.last_settlement_at ? summary.last_settlement_at.slice(0, 10) : "none"} · {summary.member_count} active members
-                </p>
-              </>
-            ) : null}
-          </section>
-        </>
-      )}
-    </main>
+            <section className="ui-group dashboard-activity dashboard-activity-section p-4 sm:p-5" aria-label="Recent activity">
+              <h2 className="ui-section-title mb-3">Recent activity</h2>
+              {data.recent_activity.length === 0 ? (
+                <EmptyState icon="clock" title="No activity yet" message="Expenses, settlements, shopping and tasks will show up here." />
+              ) : (
+                <div className="ui-group">
+                  {data.recent_activity.map((item) => {
+                    const present = activityPresentation(item, expenses, data.balances);
+                    return (
+                      <ListRow
+                        key={`${item.kind}-${item.id}`}
+                        icon={present.icon}
+                        iconColor={present.accent}
+                        title={item.title}
+                        detail={present.detail}
+                        href={item.kind === "expense" ? `/homes/${homeId}/expenses` : item.kind === "shopping" ? `/homes/${homeId}/shopping` : item.kind === "task" ? `/homes/${homeId}/tasks` : `/homes/${homeId}/expenses`}
+                      />
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
+        ) : null}
+      </div>
+    </AppShell>
   );
 }

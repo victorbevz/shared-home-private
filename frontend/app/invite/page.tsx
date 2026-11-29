@@ -18,7 +18,7 @@ export default async function InvitePage({
   if (!configured) redirect("/login");
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.getClaims();
+  const { error } = await supabase.auth.getUser();
   const { token } = await searchParams;
   if (error) {
     const next = token

@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
+import { ErrorState, Field, SegmentedControl } from "@/components/ui";
 import { createClient } from "@/lib/supabase/client";
 
 type Mode = "sign-in" | "sign-up";
@@ -23,14 +25,20 @@ function validatePassword(value: string): string | undefined {
   return undefined;
 }
 
+function friendlyError(message: string): string {
+  const text = message.toLowerCase();
+  if (text.includes("invalid login") || text.includes("invalid credentials")) return "Email or password is incorrect.";
+  if (text.includes("rate limit") || text.includes("too many")) return "Too many attempts. Wait a moment and try again.";
+  if (text.includes("already registered") || text.includes("already exists")) return "An account with this email already exists.";
+  if (text.includes("network") || text.includes("fetch")) return "Could not reach the sign-in service. Check your connection.";
+  return "Sign-in failed. Check your details and try again.";
+}
+
 export default function LoginForm({ configured }: { configured: boolean }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const requestedPath = searchParams.get("next");
-  const destination =
-    requestedPath?.startsWith("/") && !requestedPath.startsWith("//")
-      ? requestedPath
-      : "/dashboard";
+  const destination = requestedPath?.startsWith("/") && !requestedPath.startsWith("//") ? requestedPath : "/dashboard";
   const errorSummaryRef = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<Mode>("sign-in");
   const [email, setEmail] = useState("");
@@ -41,57 +49,29 @@ export default function LoginForm({ configured }: { configured: boolean }) {
   const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    if (formError) errorSummaryRef.current?.focus();
-  }, [formError]);
+  useEffect(() => { if (formError) errorSummaryRef.current?.focus(); }, [formError]);
 
   function switchMode(next: Mode) {
-    setMode(next);
-    setErrors({});
-    setSubmitted(false);
-    setFormError(null);
-    setInfo(null);
+    setMode(next); setErrors({}); setSubmitted(false); setFormError(null); setInfo(null);
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setFormError(null);
-    setInfo(null);
-
-    const nextErrors = {
-      email: validateEmail(email),
-      password: validatePassword(password),
-    };
+    setFormError(null); setInfo(null);
+    const nextErrors = { email: validateEmail(email), password: validatePassword(password) };
     setErrors(nextErrors);
     setSubmitted(true);
-    if (nextErrors.email || nextErrors.password) {
-      setFormError("Fix the highlighted fields and try again.");
-      return;
-    }
-
+    if (nextErrors.email || nextErrors.password) { setFormError("Fix the highlighted fields and try again."); return; }
     setBusy(true);
     try {
       const supabase = createClient();
       if (mode === "sign-up") {
         const { data, error } = await supabase.auth.signUp({ email, password });
-        if (error) {
-          setFormError(error.message);
-          return;
-        }
-        if (!data.session) {
-          setInfo("Check your email to confirm the account, then sign in.");
-          switchMode("sign-in");
-          return;
-        }
+        if (error) { setFormError(friendlyError(error.message)); return; }
+        if (!data.session) { setInfo("Check your email to confirm the account, then sign in."); switchMode("sign-in"); return; }
       } else {
-        const { error } = await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
-        if (error) {
-          setFormError(error.message);
-          return;
-        }
+        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error) { setFormError(friendlyError(error.message)); return; }
       }
       router.replace(destination);
       router.refresh();
@@ -104,108 +84,29 @@ export default function LoginForm({ configured }: { configured: boolean }) {
 
   return (
     <div className="space-y-5">
-      {!configured ? (
-        <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm leading-6 text-amber-900">
-          Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in
-          frontend/.env.local to enable sign-in.
-        </p>
-      ) : null}
-
-      <div className="flex gap-2 rounded-lg bg-slate-100 p-1" role="tablist">
-        {(["sign-in", "sign-up"] as const).map((value) => (
-          <button
-            key={value}
-            type="button"
-            role="tab"
-            aria-selected={mode === value}
-            onClick={() => switchMode(value)}
-            className={`min-h-11 flex-1 rounded-md px-3 text-sm font-medium transition-colors ${
-              mode === value
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            {value === "sign-in" ? "Sign in" : "Create account"}
-          </button>
-        ))}
-      </div>
-
-      <form onSubmit={handleSubmit} noValidate className="space-y-4">
-        <div className="space-y-1">
-          <label htmlFor="email" className="block text-sm font-medium">
-            Email
-          </label>
-          <input
-            id="email"
-            name="email"
-            type="email"
-            autoComplete="email"
-            value={email}
-            disabled={busy || !configured}
+      {!configured ? <ErrorState message="Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in frontend/.env.local to enable sign-in." /> : null}
+      <SegmentedControl value={mode} onChange={switchMode} options={[{ value: "sign-in", label: "Sign in" }, { value: "sign-up", label: "Create account" }]} />
+      <form onSubmit={handleSubmit} noValidate className="ui-group grid gap-4 p-4">
+        <Field label="Email">
+          <input id="email" name="email" type="email" autoComplete="email" className="ui-input" value={email} disabled={busy || !configured}
             onChange={(event) => setEmail(event.target.value)}
-            onBlur={() => {
-              if (email) setErrors((current) => ({ ...current, email: validateEmail(email) }));
-            }}
-            aria-invalid={Boolean(submitted && errors.email)}
-            aria-describedby={submitted && errors.email ? "email-error" : undefined}
-            className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-60"
-          />
-          {submitted && errors.email ? (
-            <p id="email-error" className="text-sm text-red-700">{errors.email}</p>
-          ) : null}
-        </div>
-
-        <div className="space-y-1">
-          <label htmlFor="password" className="block text-sm font-medium">
-            Password
-          </label>
-          <input
-            id="password"
-            name="password"
-            type="password"
-            autoComplete={mode === "sign-up" ? "new-password" : PASSWORD_AUTOCOMPLETE}
-            value={password}
-            disabled={busy || !configured}
+            onBlur={() => { if (email) setErrors((current) => ({ ...current, email: validateEmail(email) })); }}
+            aria-invalid={Boolean(submitted && errors.email)} aria-describedby={submitted && errors.email ? "email-error" : undefined} />
+          {submitted && errors.email ? <span id="email-error" className="ui-negative mt-1 block text-xs">{errors.email}</span> : null}
+        </Field>
+        <Field label="Password">
+          <input id="password" name="password" type="password" autoComplete={mode === "sign-up" ? "new-password" : PASSWORD_AUTOCOMPLETE} className="ui-input" value={password} disabled={busy || !configured}
             onChange={(event) => setPassword(event.target.value)}
-            onBlur={() => {
-              if (password) setErrors((current) => ({ ...current, password: validatePassword(password) }));
-            }}
-            aria-invalid={Boolean(submitted && errors.password)}
-            aria-describedby={submitted && errors.password ? "password-error" : undefined}
-            className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-60"
-          />
-          {submitted && errors.password ? (
-            <p id="password-error" className="text-sm text-red-700">{errors.password}</p>
-          ) : null}
-        </div>
-
-        {formError ? (
-          <div
-            ref={errorSummaryRef}
-            role="alert"
-            tabIndex={-1}
-            className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 outline-none"
-          >
-            {formError}
-          </div>
-        ) : null}
-        {info ? (
-          <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900">
-            {info}
-          </p>
-        ) : null}
-
-        <button
-          type="submit"
-          disabled={busy || !configured}
-          className="min-h-11 w-full rounded-lg bg-emerald-700 px-4 text-base font-semibold text-white transition-colors hover:bg-emerald-800 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {busy
-            ? "Please wait…"
-            : mode === "sign-in"
-              ? "Sign in"
-              : "Create account"}
+            onBlur={() => { if (password) setErrors((current) => ({ ...current, password: validatePassword(password) })); }}
+            aria-invalid={Boolean(submitted && errors.password)} aria-describedby={submitted && errors.password ? "password-error" : undefined} />
+          {submitted && errors.password ? <span id="password-error" className="ui-negative mt-1 block text-xs">{errors.password}</span> : null}
+        </Field>
+        {formError ? <div ref={errorSummaryRef} role="alert" tabIndex={-1} className="ui-negative text-sm">{formError}</div> : null}
+        {info ? <p role="status" className="ui-positive text-sm">{info}</p> : null}
+        <button type="submit" disabled={busy || !configured} className="ui-button ui-button-primary w-full">
+          {busy ? "Please wait…" : mode === "sign-in" ? "Sign in" : "Create account"}
         </button>
+        <Link href="/" className="text-center text-sm font-semibold" style={{ color: "var(--accent)" }}>Back to overview</Link>
       </form>
     </div>
   );

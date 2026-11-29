@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
@@ -9,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     Text,
     UniqueConstraint,
     text,
@@ -106,6 +108,7 @@ class Expense(Base):
         CheckConstraint("length(btrim(title)) > 0", name="ck_expenses_title_not_blank"),
         CheckConstraint("amount_minor > 0", name="ck_expenses_amount_positive"),
         Index("ix_expenses_home_id", "home_id"),
+        Index("ix_expenses_bill_id", "bill_id"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
@@ -118,6 +121,9 @@ class Expense(Base):
     amount_minor: Mapped[int] = mapped_column(BigInteger)
     currency: Mapped[str] = mapped_column(Text)
     spent_on: Mapped[date] = mapped_column(Date)
+    bill_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("bills.id", ondelete="SET NULL")
+    )
     payer_id: Mapped[UUID] = mapped_column(Uuid)
     created_by: Mapped[UUID] = mapped_column(Uuid)
     created_at: Mapped[datetime] = mapped_column(
@@ -236,5 +242,146 @@ class Task(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class ExpenseReversal(Base):
+    __tablename__ = "expense_reversals"
+    __table_args__ = (
+        UniqueConstraint("expense_id", name="uq_expense_reversals_expense"),
+        Index("ix_expense_reversals_home_id", "home_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    home_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("homes.id", ondelete="CASCADE")
+    )
+    expense_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("expenses.id", ondelete="CASCADE")
+    )
+    reason: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[UUID] = mapped_column(Uuid)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class Bill(Base):
+    __tablename__ = "bills"
+    __table_args__ = (
+        CheckConstraint("length(btrim(title)) > 0", name="ck_bills_title_not_blank"),
+        CheckConstraint("amount_minor > 0", name="ck_bills_amount_positive"),
+        CheckConstraint("cadence_days > 0", name="ck_bills_cadence_positive"),
+        Index("ix_bills_home_id", "home_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    home_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("homes.id", ondelete="CASCADE")
+    )
+    title: Mapped[str] = mapped_column(Text)
+    amount_minor: Mapped[int] = mapped_column(BigInteger)
+    currency: Mapped[str] = mapped_column(Text)
+    cadence_days: Mapped[int] = mapped_column(Integer)
+    next_due_date: Mapped[date] = mapped_column(Date)
+    created_by: Mapped[UUID] = mapped_column(Uuid)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class CalendarEvent(Base):
+    __tablename__ = "calendar_events"
+    __table_args__ = (
+        CheckConstraint("length(btrim(title)) > 0", name="ck_calendar_events_title_not_blank"),
+        CheckConstraint("ends_at > starts_at", name="ck_calendar_events_order"),
+        Index("ix_calendar_events_home_id", "home_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    home_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("homes.id", ondelete="CASCADE")
+    )
+    title: Mapped[str] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(Text)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[UUID] = mapped_column(Uuid)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class InventoryItem(Base):
+    __tablename__ = "inventory_items"
+    __table_args__ = (
+        CheckConstraint("length(btrim(name)) > 0", name="ck_inventory_items_name_not_blank"),
+        Index("ix_inventory_items_home_id", "home_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    home_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("homes.id", ondelete="CASCADE")
+    )
+    name: Mapped[str] = mapped_column(Text)
+    quantity: Mapped[str | None] = mapped_column(Text)
+    added_to_shopping_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[UUID] = mapped_column(Uuid)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class RotationDuty(Base):
+    __tablename__ = "rotation_duties"
+    __table_args__ = (
+        CheckConstraint("length(btrim(title)) > 0", name="ck_rotation_duties_title_not_blank"),
+        Index("ix_rotation_duties_home_id", "home_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    home_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("homes.id", ondelete="CASCADE")
+    )
+    title: Mapped[str] = mapped_column(Text)
+    member_ids: Mapped[list[Any]] = mapped_column(JSONB)
+    current_index: Mapped[int] = mapped_column(Integer, default=0)
+    created_by: Mapped[UUID] = mapped_column(Uuid)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class RotationEntry(Base):
+    __tablename__ = "rotation_entries"
+    __table_args__ = (
+        UniqueConstraint("duty_id", "sequence", name="uq_rotation_entries_duty_sequence"),
+        Index("ix_rotation_entries_home_id", "home_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    home_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("homes.id", ondelete="CASCADE")
+    )
+    duty_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("rotation_duties.id", ondelete="CASCADE")
+    )
+    sequence: Mapped[int] = mapped_column(Integer)
+    user_id: Mapped[UUID] = mapped_column(Uuid)
+    assigned_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

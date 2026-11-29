@@ -270,15 +270,15 @@ def list_shopping_items(
     profile: CurrentProfileDep,
     include_archived: bool = False,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    cursor: str | None = None,
+    cursor: UUID | None = None,
 ) -> ShoppingListResponse:
     require_membership(db, profile, home_id)
     query = select(ShoppingItem).where(ShoppingItem.home_id == home_id)
     if not include_archived:
         query = query.where(ShoppingItem.archived_at.is_(None))
     query = query.order_by(ShoppingItem.id.desc())
-    if cursor:
-        query = query.where(ShoppingItem.id < UUID(cursor))
+    if cursor is not None:
+        query = query.where(ShoppingItem.id < cursor)
     rows = db.execute(query.limit(limit + 1)).scalars().all()
     return ShoppingListResponse(
         items=[_shopping_response(row) for row in rows[:limit]],
@@ -352,7 +352,7 @@ def list_tasks(
     assignee_id: UUID | None = None,
     include_archived: bool = False,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    cursor: str | None = None,
+    cursor: UUID | None = None,
 ) -> TaskListResponse:
     require_membership(db, profile, home_id)
     query = select(Task).where(Task.home_id == home_id)
@@ -365,8 +365,8 @@ def list_tasks(
     if assignee_id is not None:
         query = query.where(Task.assignee_id == assignee_id)
     query = query.order_by(Task.id.desc())
-    if cursor:
-        query = query.where(Task.id < UUID(cursor))
+    if cursor is not None:
+        query = query.where(Task.id < cursor)
     rows = db.execute(query.limit(limit + 1)).scalars().all()
     return TaskListResponse(
         items=[_task_response(row) for row in rows[:limit]],

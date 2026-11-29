@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-import { createClient } from "@/lib/supabase/server";
+import { requireSession } from "@/lib/supabase/server";
 
 import InventoryManager from "./inventory-manager";
 
@@ -17,9 +17,7 @@ export default async function InventoryPage({
   );
   if (!configured) redirect("/login");
 
-  const supabase = await createClient();
-  const { error } = await supabase.auth.getUser();
-  if (error) redirect("/login");
+  await requireSession();
 
   const { id } = await params;
   return <InventoryManager homeId={id} />;

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
-import { apiFetch, ApiError, jsonBody } from "@/lib/api";
+import { apiFetch, ApiError, clearApiCache, jsonBody } from "@/lib/api";
 import { createClient } from "@/lib/supabase/client";
 import type { Home } from "@/lib/types";
 
@@ -30,12 +30,14 @@ export default function InviteContent({ initialToken }: { initialToken: string }
         method: "POST",
         body: jsonBody({ token: value }),
       });
+      clearApiCache();
       setHome(joined);
       setToken("");
       router.refresh();
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 401) {
         await createClient().auth.signOut();
+        clearApiCache();
         router.replace("/login?next=/invite");
         return;
       }

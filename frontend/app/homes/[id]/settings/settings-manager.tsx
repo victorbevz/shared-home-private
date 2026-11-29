@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { ConfirmDialog, EmptyState, ErrorState, Field, GroupedList, Icon, ListRow, OverflowMenu, PageHeader, Toast, useUnsavedChanges } from "@/components/ui";
-import { apiFetch, ApiError, jsonBody } from "@/lib/api";
+import { apiFetch, ApiError, clearApiCache, jsonBody } from "@/lib/api";
 import type { Home, Invite, ListResponse, Member, Profile } from "@/lib/types";
 
 type Action = { kind: "revoke" | "remove" | "leave"; id?: string; label: string };
@@ -50,7 +50,7 @@ export default function SettingsManager({ homeId }: { homeId: string }) {
     setBusy(true);
     setError(null);
     void apiFetch<Home>(`/homes/${homeId}`, { method: "PATCH", body: jsonBody({ name: name.trim(), time_zone: timeZone.trim() || null }) })
-      .then(() => { setDirty(false); setNotice("Household settings saved."); load(); })
+      .then(() => { clearApiCache(); setDirty(false); setNotice("Household settings saved."); load(); })
       .catch((cause) => setError(cause instanceof ApiError ? cause.message : "Could not save settings."))
       .finally(() => setBusy(false));
   };
@@ -65,7 +65,7 @@ export default function SettingsManager({ homeId }: { homeId: string }) {
       .then(() => {
         setConfirm(null);
         setNotice("Done.");
-        if (confirm.kind === "leave") { localStorage.removeItem("shared-home-active-home"); router.push("/dashboard"); }
+        if (confirm.kind === "leave") { clearApiCache(); localStorage.removeItem("shared-home-active-home"); router.push("/dashboard"); }
         else load();
       })
       .catch((cause) => setError(cause instanceof ApiError ? cause.message : "Could not complete the action."))

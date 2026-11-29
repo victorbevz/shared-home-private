@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-import { createClient } from "@/lib/supabase/server";
+import { requireSession } from "@/lib/supabase/server";
 
 import SettingsManager from "./settings-manager";
 
@@ -12,9 +12,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ id: s
       process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
   );
   if (!configured) redirect("/login");
-  const supabase = await createClient();
-  const { error } = await supabase.auth.getUser();
-  if (error) redirect("/login");
+  await requireSession();
   const { id } = await params;
   return <SettingsManager homeId={id} />;
 }

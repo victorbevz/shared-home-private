@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { ConfirmDialog, EmptyState, ErrorState, GroupedList, Icon, OverflowMenu, PageHeader, SegmentedControl, Toast } from "@/components/ui";
@@ -18,6 +19,7 @@ function dueLabel(value: string | null): string {
 }
 
 export default function TasksManager({ homeId }: { homeId: string }) {
+  const router = useRouter();
   const [tasks, setTasks] = useState<HouseholdTask[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -97,7 +99,7 @@ export default function TasksManager({ homeId }: { homeId: string }) {
         <OverflowMenu label={`Actions for ${task.title}`} items={[
           { label: "Edit task", icon: "edit", onClick: () => {
             sessionStorage.setItem(`shared-home-form:tasks:${task.id}`, JSON.stringify(task));
-            window.location.assign(`/homes/${homeId}/tasks/${task.id}/edit`);
+            router.push(`/homes/${homeId}/tasks/${task.id}/edit`);
           } },
           { label: task.archived ? "Restore" : "Archive", icon: "archive", onClick: () => toggle(task, "archived") },
           { label: "Delete", icon: "trash", danger: true, onClick: () => setAction({ kind: "delete", id: task.id, label: `Delete ${task.title}?` }) },

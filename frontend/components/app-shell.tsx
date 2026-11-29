@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
-import { apiFetch, ApiError } from "@/lib/api";
+import { apiFetch, ApiError, clearApiCache } from "@/lib/api";
 import type { Home, ListResponse, Profile } from "@/lib/types";
 
 import { Icon, type IconName } from "./ui";
@@ -47,6 +47,7 @@ export default function AppShell({ homeId, children }: { homeId: string; childre
 
   const switchHome = (id: string) => {
     localStorage.setItem("shared-home-active-home", id);
+    clearApiCache();
     router.push(`/homes/${id}`);
   };
 

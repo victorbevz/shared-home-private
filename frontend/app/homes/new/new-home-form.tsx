@@ -1,12 +1,14 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Field, FormLayout, GroupedList } from "@/components/ui";
-import { apiFetch, ApiError, jsonBody } from "@/lib/api";
+import { apiFetch, ApiError, clearApiCache, jsonBody } from "@/lib/api";
 import type { Home } from "@/lib/types";
 
 export default function NewHomeForm() {
+  const router = useRouter();
   const [name, setName] = useState("");
   const [currency, setCurrency] = useState("EUR");
   const [timeZone, setTimeZone] = useState("");
@@ -22,7 +24,8 @@ export default function NewHomeForm() {
       body: jsonBody({ name: name.trim(), currency: currency.trim() || null, time_zone: timeZone.trim() || null }),
     }).then((home) => {
       localStorage.setItem("shared-home-active-home", home.id);
-      window.location.assign(`/homes/${home.id}`);
+      clearApiCache();
+      router.push(`/homes/${home.id}`);
     }).catch((cause) => setError(cause instanceof ApiError ? cause.message : "Could not create the household."))
       .finally(() => setBusy(false));
   };

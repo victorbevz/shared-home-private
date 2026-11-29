@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 export type IconName =
@@ -250,6 +251,7 @@ export function FormLayout({ title, subtitle, homeHref, cancelHref, children, on
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [pendingPop, setPendingPop] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
+  const router = useRouter();
   const currentUrlRef = useRef(typeof window === "undefined" ? "" : window.location.href);
 
   useEffect(() => {
@@ -295,7 +297,7 @@ export function FormLayout({ title, subtitle, homeHref, cancelHref, children, on
       window.history.go(-1);
       return;
     }
-    if (pendingHref) window.location.assign(pendingHref);
+    if (pendingHref) router.push(pendingHref);
   };
 
   return (

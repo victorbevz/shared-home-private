@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { ErrorState, Field, SegmentedControl } from "@/components/ui";
+import { clearApiCache } from "@/lib/api";
 import { createClient } from "@/lib/supabase/client";
 
 type Mode = "sign-in" | "sign-up";
@@ -73,6 +74,7 @@ export default function LoginForm({ configured }: { configured: boolean }) {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) { setFormError(friendlyError(error.message)); return; }
       }
+      clearApiCache();
       router.replace(destination);
       router.refresh();
     } catch {

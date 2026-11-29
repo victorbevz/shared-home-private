@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { ErrorState, Field, GroupedList, Icon, ListRow, PageHeader, Toast, useUnsavedChanges } from "@/components/ui";
-import { apiFetch, ApiError, jsonBody } from "@/lib/api";
+import { apiFetch, ApiError, clearApiCache, jsonBody } from "@/lib/api";
 import { createClient } from "@/lib/supabase/client";
 import type { Profile } from "@/lib/types";
 
@@ -23,8 +23,8 @@ export default function ProfileManager() {
   useUnsavedChanges(dirty);
 
   useEffect(() => {
-    void Promise.all([apiFetch<Profile>("/profile"), apiFetch<Profile>("/me")])
-      .then(([data]) => { setProfile(data); setName(data.display_name); })
+    void apiFetch<Profile>("/profile")
+      .then((data) => { setProfile(data); setName(data.display_name); })
       .catch((cause) => setError(cause instanceof ApiError ? cause.message : "Could not load your profile."));
     const stored = localStorage.getItem("shared-home-theme") as Theme | null;
     if (stored === "light" || stored === "dark" || stored === "system") setTheme(stored);
@@ -42,7 +42,7 @@ export default function ProfileManager() {
     if (!name.trim() || busy) return;
     setBusy(true);
     void apiFetch<Profile>("/profile", { method: "PATCH", body: jsonBody({ display_name: name.trim() }) })
-      .then((data) => { setProfile(data); setDirty(false); setNotice("Profile saved."); })
+      .then((data) => { clearApiCache(); setProfile(data); setDirty(false); setNotice("Profile saved."); })
       .catch((cause) => setError(cause instanceof ApiError ? cause.message : "Could not save your profile."))
       .finally(() => setBusy(false));
   };
@@ -50,6 +50,7 @@ export default function ProfileManager() {
   const signOut = async () => {
     const supabase = createClient();
     await supabase.auth.signOut();
+    clearApiCache();
     localStorage.removeItem("shared-home-active-home");
     router.push("/login");
   };

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ConfirmDialog, EmptyState, ErrorState, GroupedList, Icon, OverflowMenu, PageHeader, SegmentedControl, Toast } from "@/components/ui";
@@ -11,6 +12,7 @@ type Filter = "active" | "purchased" | "all";
 type Action = { kind: "delete"; id: string; label: string };
 
 export default function ShoppingManager({ homeId }: { homeId: string }) {
+  const router = useRouter();
   const [items, setItems] = useState<ShoppingItem[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("active");
@@ -89,7 +91,7 @@ export default function ShoppingManager({ homeId }: { homeId: string }) {
       <OverflowMenu label={`Actions for ${item.name}`} items={[
         { label: "Edit details", icon: "edit", onClick: () => {
           sessionStorage.setItem(`shared-home-form:shopping:${item.id}`, JSON.stringify(item));
-          window.location.assign(`/homes/${homeId}/shopping/${item.id}/edit`);
+          router.push(`/homes/${homeId}/shopping/${item.id}/edit`);
         } },
         { label: item.archived ? "Restore" : "Archive", icon: "archive", onClick: () => toggle(item, "archived") },
         { label: "Delete", icon: "trash", danger: true, onClick: () => setAction({ kind: "delete", id: item.id, label: `Delete ${item.name}?` }) },

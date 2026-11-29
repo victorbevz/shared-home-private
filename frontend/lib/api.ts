@@ -12,12 +12,28 @@ export class ApiError extends Error {
   }
 }
 
+// Cache stable identity data per user; never store other private responses.
+const cacheableGetPaths = new Set(["/homes", "/profile"]);
+const responseCache = new Map<string, unknown>();
+
+export function clearApiCache(): void {
+  responseCache.clear();
+}
+
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const method = (init.method ?? "GET").toUpperCase();
   const supabase = createClient();
   const {
     data: { session },
   } = await supabase.auth.getSession();
-  if (!session) throw new ApiError(401, "Authentication required.", "unauthorized");
+  if (!session || (session.expires_at ?? 0) * 1000 <= Date.now()) {
+    throw new ApiError(401, "Authentication required.", "unauthorized");
+  }
+
+  const cacheKey = method === "GET" && !init.body && cacheableGetPaths.has(path)
+    ? `${session.user.id}:${path}`
+    : null;
+  if (cacheKey && responseCache.has(cacheKey)) return responseCache.get(cacheKey) as T;
 
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${session.access_token}`);
@@ -45,7 +61,9 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   }
 
   if (response.status === 204) return undefined as T;
-  return (await response.json()) as T;
+  const payload = (await response.json()) as T;
+  if (cacheKey) responseCache.set(cacheKey, payload);
+  return payload;
 }
 
 export function jsonBody(value: unknown): string {

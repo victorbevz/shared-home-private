@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 
 import AppShell from "@/components/app-shell";
-import { createClient } from "@/lib/supabase/server";
+import { requireSession } from "@/lib/supabase/server";
 
 export default async function HomeLayout({
   children,
@@ -15,9 +15,7 @@ export default async function HomeLayout({
       process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
   );
   if (!configured) redirect("/login");
-  const supabase = await createClient();
-  const { error } = await supabase.auth.getUser();
-  if (error) redirect("/login");
+  await requireSession();
   const { id } = await params;
   return <AppShell homeId={id}>{children}</AppShell>;
 }

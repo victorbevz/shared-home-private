@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { EmptyState, ErrorState, GroupedList, Icon, ListRow, OverflowMenu, PageHeader, Toast, formatDateTime } from "@/components/ui";
@@ -8,6 +9,7 @@ import { apiFetch, ApiError, jsonBody } from "@/lib/api";
 import type { CalendarEvent, ListResponse, Profile } from "@/lib/types";
 
 export default function CalendarManager({ homeId }: { homeId: string }) {
+  const router = useRouter();
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -41,7 +43,7 @@ export default function CalendarManager({ homeId }: { homeId: string }) {
         {upcoming.length === 0 ? <EmptyState title="Nothing upcoming" message="Add an event to the shared calendar." /> : upcoming.map((event) => (
           <ListRow key={event.id} title={event.title} icon="calendar" detail={`${formatDateTime(event.starts_at)} – ${formatDateTime(event.ends_at)}`} trailing={
             event.created_by === profile?.id ? <OverflowMenu label={`Actions for ${event.title}`} items={[
-              { label: "Edit event", icon: "edit", onClick: () => { sessionStorage.setItem(`shared-home-form:calendar:${event.id}`, JSON.stringify(event)); window.location.assign(`/homes/${homeId}/calendar/${event.id}/edit`); } },
+              { label: "Edit event", icon: "edit", onClick: () => { sessionStorage.setItem(`shared-home-form:calendar:${event.id}`, JSON.stringify(event)); router.push(`/homes/${homeId}/calendar/${event.id}/edit`); } },
               { label: "Archive", icon: "archive", onClick: () => archive(event) },
             ]} /> : undefined
           } />

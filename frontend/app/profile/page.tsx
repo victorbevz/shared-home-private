@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-import { createClient } from "@/lib/supabase/server";
+import { requireSession } from "@/lib/supabase/server";
 
 import ProfileManager from "./profile-manager";
 
@@ -12,8 +12,6 @@ export default async function ProfilePage() {
       process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
   );
   if (!configured) redirect("/login");
-  const supabase = await createClient();
-  const { error } = await supabase.auth.getUser();
-  if (error) redirect("/login");
+  await requireSession();
   return <ProfileManager />;
 }

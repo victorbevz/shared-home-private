@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-import { createClient } from "@/lib/supabase/server";
+import { requireSession } from "@/lib/supabase/server";
 
 import DashboardContent from "./dashboard-content";
 
@@ -13,9 +13,7 @@ export default async function DashboardPage() {
   );
   if (!configured) redirect("/login");
 
-  const supabase = await createClient();
-  const { error } = await supabase.auth.getUser();
-  if (error) redirect("/login");
+  await requireSession();
 
   return <DashboardContent />;
 }

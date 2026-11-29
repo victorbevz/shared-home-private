@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { apiFetch, ApiError, jsonBody } from "@/lib/api";
@@ -30,6 +31,7 @@ function valueFrom(row: Record<string, unknown>, field: FormField): string {
 
 export default function EntityForm({ homeId, module, entityId }: { homeId: string; module: string; entityId?: string }) {
   const config = forms[module];
+  const router = useRouter();
   const [members, setMembers] = useState<Member[]>([]);
   const [currency, setCurrency] = useState("");
   const [values, setValues] = useState<Record<string, string | string[]>>(() => {
@@ -131,7 +133,7 @@ export default function EntityForm({ homeId, module, entityId }: { homeId: strin
         await apiFetch(config.endpoint(homeId, entityId), init);
         setDirty(false);
         if (entityId) sessionStorage.removeItem(`shared-home-form:${module}:${entityId}`);
-        window.location.assign(originRef.current ?? config.listHref(homeId));
+        router.push(originRef.current ?? config.listHref(homeId));
       } catch (cause) {
         setError(cause instanceof ApiError ? cause.message : "Could not save. Check the fields and try again.");
       } finally {

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
@@ -40,6 +41,7 @@ function longDate(value: string): string {
 }
 
 export default function ExpensesManager({ homeId }: { homeId: string }) {
+  const router = useRouter();
   const [tab, setTab] = useState<Tab>("expenses");
   const [home, setHome] = useState<Home | null>(null);
   const [balances, setBalances] = useState<BalanceSummary | null>(null);
@@ -212,7 +214,7 @@ export default function ExpensesManager({ homeId }: { homeId: string }) {
                           <OverflowMenu label={`Actions for ${expense.title}`} items={[
                             { label: "Edit", icon: "edit", onClick: () => {
                               sessionStorage.setItem(`shared-home-form:expenses:${expense.id}`, JSON.stringify(expense));
-                              window.location.assign(`/homes/${homeId}/expenses/${expense.id}/edit`);
+                              router.push(`/homes/${homeId}/expenses/${expense.id}/edit`);
                             } },
                             { label: "Reverse", icon: "undo", onClick: () => { setAction({ kind: "reverse", id: expense.id, label: `Reverse ${expense.title}?` }); setReason(""); } },
                             { label: "Delete", icon: "trash", danger: true, onClick: () => setAction({ kind: "delete-expense", id: expense.id, label: `Delete ${expense.title}?` }) },

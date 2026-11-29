@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 
 export async function createClient() {
   const cookieStore = await cookies();
@@ -24,4 +25,12 @@ export async function createClient() {
       },
     },
   );
+}
+
+export async function requireSession(next?: string) {
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.getClaims();
+  if (error || !data?.claims) {
+    redirect(next ? `/login?next=${encodeURIComponent(next)}` : "/login");
+  }
 }

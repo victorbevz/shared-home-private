@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-import { createClient } from "@/lib/supabase/server";
+import { requireSession } from "@/lib/supabase/server";
 
 import InviteContent from "./invite-content";
 
@@ -17,15 +17,8 @@ export default async function InvitePage({
   );
   if (!configured) redirect("/login");
 
-  const supabase = await createClient();
-  const { error } = await supabase.auth.getUser();
   const { token } = await searchParams;
-  if (error) {
-    const next = token
-      ? `/invite?token=${encodeURIComponent(token)}`
-      : "/invite";
-    redirect(`/login?next=${encodeURIComponent(next)}`);
-  }
+  await requireSession(token ? `/invite?token=${encodeURIComponent(token)}` : undefined);
 
   return <InviteContent initialToken={token ?? ""} />;
 }

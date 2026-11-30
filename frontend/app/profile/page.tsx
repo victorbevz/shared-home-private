@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 
+import AppShell from "@/components/app-shell";
 import { requireSession } from "@/lib/supabase/server";
 
 import ProfileManager from "./profile-manager";
@@ -13,5 +14,5 @@ export default async function ProfilePage() {
   );
   if (!configured) redirect("/login");
   await requireSession();
-  return <ProfileManager />;
+  return <AppShell profilePage><ProfileManager /></AppShell>;
 }

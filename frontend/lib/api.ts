@@ -3,12 +3,14 @@ import { createClient } from "@/lib/supabase/client";
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string | undefined;
+  readonly fields: Record<string, string>;
 
-  constructor(status: number, message: string, code?: string) {
+  constructor(status: number, message: string, code?: string, fields: Record<string, string> = {}) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
+    this.fields = fields;
   }
 }
 
@@ -48,16 +50,18 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   if (!response.ok) {
     let message = "Request failed.";
     let code: string | undefined;
+    let fields: Record<string, string> = {};
     try {
       const payload = (await response.json()) as {
-        error?: { code?: string; message?: string };
+        error?: { code?: string; message?: string; fields?: Record<string, string> };
       };
       message = payload.error?.message ?? message;
       code = payload.error?.code;
+      fields = payload.error?.fields ?? {};
     } catch {
       // Keep the generic message when the API did not return JSON.
     }
-    throw new ApiError(response.status, message, code);
+    throw new ApiError(response.status, message, code, fields);
   }
 
   if (response.status === 204) return undefined as T;

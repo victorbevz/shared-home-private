@@ -7,7 +7,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 export type IconName =
   | "home" | "wallet" | "cart" | "check" | "more" | "calendar" | "box"
   | "repeat" | "users" | "settings" | "person" | "plus" | "chevron"
-  | "trash" | "archive" | "undo" | "edit" | "close" | "arrow-left" | "clock";
+  | "trash" | "archive" | "undo" | "edit" | "close" | "arrow-left" | "clock"
+  | "monitor" | "sun" | "moon" | "download" | "logout";
 
 const paths: Record<IconName, ReactNode> = {
   home: <path d="M3 10.5 12 3l9 7.5M5.5 9v10h5v-6h3v6h5V9" />,
@@ -30,6 +31,11 @@ const paths: Record<IconName, ReactNode> = {
   close: <path d="M6 6l12 12M18 6 6 18" />,
   "arrow-left": <path d="M20 12H4M4 12l6-6M4 12l6 6" />,
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l4 2" /></>,
+  monitor: <><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M8 21h8M12 17v4" /></>,
+  sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>,
+  moon: <path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5" />,
+  download: <><path d="M12 3v12M8 11l4 4 4-4M4 19h16" /></>,
+  logout: <><path d="M10 4H5v16h5M14 8l4 4-4 4M9 12h9" /></>,
 };
 
 export function Icon({ name, size = 20, style }: { name: IconName; size?: number; style?: React.CSSProperties }) {
@@ -143,13 +149,15 @@ export function SegmentedControl<T extends string>({
   value,
   options,
   onChange,
+  className = "mb-4",
 }: {
   value: T;
   options: Array<{ value: T; label: string }>;
   onChange: (value: T) => void;
+  className?: string;
 }) {
   return (
-    <div className="ui-segmented mb-4" role="tablist">
+    <div className={`ui-segmented ${className}`} role="tablist">
       {options.map((option) => (
         <button
           key={option.value}
@@ -324,12 +332,12 @@ export function FormLayout({ title, subtitle, homeHref, cancelHref, children, on
   );
 }
 
-export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
+export function Field({ label, children, hint, error, errorId }: { label: string; children: ReactNode; hint?: string; error?: string; errorId?: string }) {
   return (
     <label className="block">
       <span className="ui-label">{label}</span>
       {children}
-      {hint ? <span className="ui-muted mt-1 block text-xs">{hint}</span> : null}
+      {error ? <span id={errorId} role="alert" className="mt-1 block text-[13px]" style={{ color: "var(--destructive)" }}>{error}</span> : hint ? <span className="ui-muted mt-1 block text-xs">{hint}</span> : null}
     </label>
   );
 }

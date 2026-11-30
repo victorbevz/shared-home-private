@@ -29,6 +29,16 @@ function valueFrom(row: Record<string, unknown>, field: FormField): string {
   return text;
 }
 
+function friendlyFieldError(label: string, message: string): string {
+  if (/required|blank|empty/i.test(message)) return `${label} is required.`;
+  if (/uuid/i.test(message)) return `Choose a valid ${label.toLowerCase()}.`;
+  if (/date|datetime/i.test(message)) return `Enter a valid ${label.toLowerCase()}.`;
+  if (/greater than zero|> 0|greater than 0/i.test(message)) return `${label} must be greater than zero.`;
+  if (/at least/i.test(message)) return `${label} is too short.`;
+  if (/at most/i.test(message)) return `${label} is too long.`;
+  return `${label} is invalid.`;
+}
+
 export default function EntityForm({ homeId, module, entityId }: { homeId: string; module: string; entityId?: string }) {
   const config = forms[module];
   const router = useRouter();
@@ -50,12 +60,18 @@ export default function EntityForm({ homeId, module, entityId }: { homeId: strin
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
   const originRef = useRef<string | null>(null);
 
   const primaryFields = useMemo(() => config.fields.filter((field) => field.group !== "details" && field.type !== "members"), [config]);
   const detailFields = useMemo(() => config.fields.filter((field) => field.group === "details" && field.type !== "members"), [config]);
   const memberFields = useMemo(() => config.fields.filter((field) => field.type === "members"), [config]);
+  const inputProps = (name: string) => ({
+    id: `field-${name}`,
+    "aria-invalid": Boolean(fieldErrors[name]),
+    "aria-describedby": fieldErrors[name] ? `field-error-${name}` : undefined,
+  });
 
   useEffect(() => {
     let alive = true;
@@ -88,6 +104,12 @@ export default function EntityForm({ homeId, module, entityId }: { homeId: strin
 
   const update = useCallback((name: string, value: string) => {
     setValues((current) => ({ ...current, [name]: value }));
+    setFieldErrors((current) => {
+      if (!current[name]) return current;
+      const next = { ...current };
+      delete next[name];
+      return next;
+    });
     setDirty(true);
   }, []);
 
@@ -110,7 +132,7 @@ export default function EntityForm({ homeId, module, entityId }: { homeId: strin
       if (field.minor) {
         const amount = Number(text);
         if (!Number.isFinite(amount) || amount <= 0) { setError(`${field.label} must be greater than zero.`); return; }
-        payload[field.name] = Math.round(amount * 100);
+        payload.amount_minor = Math.round(amount * 100);
         continue;
       }
       if (field.name === "cadence_days" || field.name === "ttl_hours") {
@@ -126,6 +148,7 @@ export default function EntityForm({ homeId, module, entityId }: { homeId: strin
     const patch = Boolean(entityId) && ["expenses", "tasks", "shopping", "calendar"].includes(module);
     setBusy(true);
     setError(null);
+    setFieldErrors({});
     void (async () => {
       try {
         const init: RequestInit = { method: patch ? "PATCH" : config.method, body: jsonBody(payload) };
@@ -135,7 +158,19 @@ export default function EntityForm({ homeId, module, entityId }: { homeId: strin
         if (entityId) sessionStorage.removeItem(`shared-home-form:${module}:${entityId}`);
         router.push(originRef.current ?? config.listHref(homeId));
       } catch (cause) {
-        setError(cause instanceof ApiError ? cause.message : "Could not save. Check the fields and try again.");
+        if (cause instanceof ApiError && Object.keys(cause.fields).length) {
+          const next: Record<string, string> = {};
+          for (const [name, message] of Object.entries(cause.fields)) {
+            const fieldName = name === "amount_minor" ? "amount" : name;
+            const field = config.fields.find((item) => item.name === fieldName);
+            next[fieldName] = friendlyFieldError(field?.label ?? "This field", message);
+          }
+          setFieldErrors(next);
+          setError("Check the highlighted fields.");
+          requestAnimationFrame(() => document.getElementById(`field-${Object.keys(next)[0]}`)?.focus());
+        } else {
+          setError(cause instanceof ApiError ? cause.message : "Could not save. Check the fields and try again.");
+        }
       } finally {
         setBusy(false);
       }
@@ -145,10 +180,10 @@ export default function EntityForm({ homeId, module, entityId }: { homeId: strin
   const renderField = (field: FormField) => {
     if (field.minor) {
       return (
-        <Field key={field.name} label={field.label} hint={field.hint}>
+        <Field key={field.name} label={field.label} hint={field.hint} error={fieldErrors[field.name]} errorId={`field-error-${field.name}`}>
           <div className="relative mt-2">
             <input
-              id={`field-${field.name}`}
+              {...inputProps(field.name)}
               className="ui-hero-amount pr-20"
               type="number"
               inputMode="decimal"
@@ -165,15 +200,16 @@ export default function EntityForm({ homeId, module, entityId }: { homeId: strin
       );
     }
     const control = field.type === "textarea" ? (
-      <textarea className="ui-input mt-2" rows={3} value={String(values[field.name] ?? "")} onChange={(event) => update(field.name, event.target.value)} />
+      <textarea {...inputProps(field.name)} className="ui-input mt-2" rows={3} value={String(values[field.name] ?? "")} onChange={(event) => update(field.name, event.target.value)} />
     ) : field.type === "member" ? (
-      <select className="ui-input mt-2" value={String(values[field.name] ?? "")} onChange={(event) => update(field.name, event.target.value)}>
+      <select {...inputProps(field.name)} className="ui-input mt-2" value={String(values[field.name] ?? "")} onChange={(event) => update(field.name, event.target.value)}>
         <option value="">Choose a member</option>
         {members.map((member) => <option key={member.user_id} value={member.user_id}>{member.display_name}</option>)}
       </select>
     ) : (
       <>
         <input
+          {...inputProps(field.name)}
           className="ui-input mt-2"
           type={field.type}
           inputMode={field.type === "number" ? "numeric" : undefined}
@@ -190,7 +226,7 @@ export default function EntityForm({ homeId, module, entityId }: { homeId: strin
         ) : null}
       </>
     );
-    return <Field key={field.name} label={field.label} hint={field.hint}>{control}</Field>;
+    return <Field key={field.name} label={field.label} hint={field.hint} error={fieldErrors[field.name]} errorId={`field-error-${field.name}`}>{control}</Field>;
   };
 
   return (

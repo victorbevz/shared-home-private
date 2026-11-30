@@ -123,7 +123,7 @@ export default function TasksManager({ homeId }: { homeId: string }) {
           <p className="text-sm font-medium">{completed} of {tasks.length} done</p>
           <span className="ui-muted text-sm tabular-nums">{progress}%</span>
         </div>
-        <div className="mt-2 h-2 overflow-hidden rounded-full" style={{ background: "var(--elevated)" }}>
+        <div className="mt-2 h-2.5 overflow-hidden rounded-full" style={{ background: "var(--elevated)" }}>
           <div className="h-full rounded-full" style={{ width: `${progress}%`, background: "var(--success)" }} />
         </div>
         <Link href={`/homes/${homeId}/rotations`} className="mt-3 inline-flex items-center gap-2 text-sm font-semibold" style={{ color: "var(--accent)" }}>
@@ -132,7 +132,7 @@ export default function TasksManager({ homeId }: { homeId: string }) {
       </div>
 
       <div className="mb-4 flex items-center gap-3">
-        <SegmentedControl value={filter} onChange={setFilter} options={[{ value: "open", label: "Open" }, { value: "completed", label: "Done" }, { value: "all", label: "All" }]} />
+        <SegmentedControl className="" value={filter} onChange={setFilter} options={[{ value: "open", label: "Open" }, { value: "completed", label: "Done" }, { value: "all", label: "All" }]} />
         <OverflowMenu label="Filter by assignee" items={[
           { label: "Everyone", icon: "users", onClick: () => setAssignee("all") },
           ...members.map((member) => ({ label: member.display_name, icon: "person" as const, onClick: () => setAssignee(member.user_id) })),
